@@ -11,7 +11,9 @@ Bu depo, Kingsmap tarzında haritalı tarih videoları üretmek içindir. Kullan
 ## Teknik düzen
 - Kurulum (her yeni oturumda bir kez): `pip install -r requirements.txt` ve `bash veri_indir.sh`. ffmpeg ve Inter yazı tipi gerekir.
 - `harita.py`: çizim motoru (projeksiyon, kabartma, katmanlar, bayrak/rozet/ok/yazı/yıl kapsülü). Stil değerleri `STYLE` ve `PALETTE` sözlüklerindedir; devlet renkleri her sahnede `COLORS` ile seçilir.
-- `sahne_bursa.py`: örnek sahne (1310→1340, Bursa ve İznik). Yeni sahneler bu dosya kopyalanarak yazılır. `--still 2.5,6` ile yalnızca seçili saniyelerin PNG'si alınır; tam videodan önce her zaman bununla kontrol et.
-- `polities_1280_1460.geojson`: Cliopatria'dan 1280–1460 ve Avrupa/Orta Doğu için süzülmüş sınırlar. Başka dönemler için: `bash veri_indir.sh --cliopatria` sonra `python3 cliopatria_suz.py --from Y0 --to Y1 --out polities_Y0_Y1.geojson`.
+- `sahne.py`: sahne çerçevesi. `Shot` = harita kanvasları (yakından uzağa birkaç ölçek; kamera açılınca otomatik geçiş) + kamera ana kareleri + toprak geçişleri (`steps`) + taramalı bölgeler (`hatches`) + olaylar (`FlagLabel`, `Arrow`, `Ripple`, `Badge`, `CityMarker`). Olaylar çıktı üzerinde sabit piksel boyutunda çizilir.
+- `bolum1.py`: Kanca + Bölüm 1 (sahneler A–F). Seslendirme metni `NARRATION` içindedir; sahne süreleri kelime sayısından hesaplanır (`WPS`). `--still "A:2,12;D:20"` ile hızlı kare kontrolü, `--only B,C` ile seçili sahneler. Senaryo ve kaynaklar: `senaryo/bolum1.md`. Yeni bölümler bu dosya örnek alınarak yazılır.
+- `sahne_bursa.py`: ilk tek sahne denemesi (eski; yeni işler `sahne.py` ile yapılır).
+- `polities_1200_1700.geojson` (geniş bölge, -12..62 boylam) ve `polities_1280_1460.geojson`: Cliopatria'dan süzülmüş sınırlar. Adı "(...)" ile başlayan üst kayıtlar otomatik atlanır. Başka dönemler için: `bash veri_indir.sh --cliopatria` sonra `python3 cliopatria_suz.py --from Y0 --to Y1 --out polities_Y0_Y1.geojson`.
 - Cliopatria dönemleri birkaç yıllık dilimlerdir (ör. 1305–1313); bir şehir rozeti koymadan önce `Scene.owner(yıl, boylam, enlem)` ile o yılda haritada gerçekten o devlete ait göründüğünü kontrol et.
 - `veri/` (indirilen veriler) ve `cikti/` (videolar) depoya eklenmez.

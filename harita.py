@@ -211,7 +211,8 @@ class Scene:
                  if (p.get("scalerank") or 0) <= 8]
         self.land = rasterize(view, land) & ~rasterize(view, lakes)
         self.shade = hillshade(view, terrain_cache, (view.W, view.H))
-        self.polities = load_geojson(polities_path, clip)
+        # "(X)" biçimindeki üst kayıtlar (ör. "(Spanish Empire)") gerçek devletlerin üstüne biner; atla
+        self.polities = [(p, g) for p, g in load_geojson(polities_path, clip) if not p["Name"].startswith("(")]
         self.names = sorted({p["Name"] for p, _ in self.polities})
         self.ids = {n: i + 1 for i, n in enumerate(self.names)}
         self._labels = {}
@@ -246,6 +247,15 @@ class Scene:
         self._labels[year] = lab
         return lab
 
+    def lonlat_grid(self):
+        """Her pikselin (boylam, enlem) değeri — maske fonksiyonları için."""
+        H, W = self.land.shape
+        xs = self.view.x0 + (np.arange(W) + 0.5) / self.view.k
+        ys = self.view.y0 + (np.arange(H) + 0.5) / self.view.k
+        lon, _ = gpx_to_lonlat(xs, np.zeros_like(xs))
+        _, lat = gpx_to_lonlat(np.zeros_like(ys), ys)
+        return lon[None, :], lat[:, None]
+
     def owner(self, year, lon, lat):
         x, y = self.view.project(lon, lat)
         i = self.labels(year)[int(y), int(x)]
@@ -265,7 +275,7 @@ class Scene:
         rgb[col] *= self.texture[col][..., None]
         if hatch is not None:
             m, c = hatch
-            stripes = (np.add.outer(np.arange(H), np.arange(W)) // int(7 * W / 1920)) % 2 == 0
+            stripes = (np.add.outer(np.arange(H), np.arange(W)) // max(1, int(9 * W / 1920))) % 2 == 0  # Kingsmap: kalın çapraz şerit
             mm = m & stripes
             rgb[mm] = np.array(c, np.float32) * self.shade[mm][..., None]
         rgb[~self.land] = self.sea[~self.land]
