@@ -53,7 +53,23 @@
 
 Cliopatria sınırları yaklaşıktır ve belirli yıllar için verilir. Önemli anlar için tarih atlasıyla ayrıca kontrol edilir.
 
-## 4. Görsel stil (Kingsmap'in 7 ekran görüntüsünden çıkarıldı — v2)
+## 4. Görsel stil — "altın" stil (v3, güncel)
+
+Kaynak: kanalın kendi Shorts videosu ("Osmanlı'nın en geniş toprakları"). Uygulama: `harita.py` (`STYLE_ALTIN`, `gold_text`, `header`, `caption`, `timeline`, `legend`) ve `sahne.py` (`style="altin"`).
+
+- **Zemin:** dağ kabartması çok hafif. Deniz koyu lacivert (#14263A); sahipsiz kara neredeyse siyah (#242623); kenarlarda güçlü vinyet.
+- **Devletler:** ana devlet koyu kırmızı (#B82128) + **parlayan altın kenar** (#ECBE60); hikâyedeki diğer devletler kısık ama ayırt edilir renkler (mor, kahve, yeşil #4A6F5E); kalan devletler otomatik kısık koyu tonlar; ince soluk sınırlar.
+- **Yazılar:** ana devlet adı **Cinzel** serif, altın gradyan ("OSMANLI BEYLİĞİ" → "OSMANLI İMPARATORLUĞU"); komşular küçük harf aralıklı büyük harf; şehirler beyaz nokta + ad, başkent altın yıldız.
+- **Başlık köşesi:** küçük bölüm başlığı + altın çizgi/yıldız + **büyük altın yıl** + hükümdar satırı ("Osmanlı Beyi: Osman Bey"). Önemli harita alanını kapatmayan köşeye (sol/sağ üst) konur.
+- **Olay başlığı:** alt solda kırmızı dikey çizgi + "1302 · BAFEUS SAVAŞI" + alt satır.
+- **Altta:** lejant (Osmanlı toprakları / tâbi devletler-tarama) ve 1240–1922 zaman çizelgesi (olay noktaları + altın ilerleme).
+- **Tarama:** bağlı devletler ya da denetim kaybı çapraz çizgili.
+- **İşaretler:** altın kavisli oklar (Bizans hareketi beyaz), altın halkalar.
+- **Madalyonlar:** kullanıcının görselleri; yuvarlak (altın çerçeve) veya elmas (portre).
+- **Animasyon:** toprak, devletin kendi sınırından altın parıltılı kenarla yayılır; kamera sürekli yavaş hareket eder.
+
+### Eski: Kingsmap stili (v2)
+
 
 Uygulama: `harita.py` (STYLE, PALETTE ve çizim fonksiyonları). Örnek sahne: `sahne_bursa.py`.
 

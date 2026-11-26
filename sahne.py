@@ -125,6 +125,100 @@ class CityMarker:
                        alpha=f, shadow=(0.03, 0.0, 0.02, 200))
 
 
+class GoldLabel:
+    """Altın stil: ana devlet için altın gradyanlı serif yazı (çok satır için \\n)."""
+
+    def __init__(self, lonlat, text, t_in=0.5, t_out=None, size=58, spacing=0.02):
+        self.lonlat, self.t_in, self.t_out = lonlat, t_in, t_out
+        self.tile = h.gold_text(text, size, spacing=spacing)
+
+    def draw(self, img, t, proj):
+        if t < self.t_in:
+            return img
+        f = ramp(t, self.t_in, 0.6) * (1 - ramp(t, self.t_out, 0.5) if self.t_out is not None else 1.0)
+        if f <= 0:
+            return img
+        x, y = proj(*self.lonlat)
+        sc = 0.94 + 0.06 * ramp(t, self.t_in, 0.6)
+        return h.stamp(img, _scaled(self.tile, sc), x, y, alpha=f, shadow=(0, 0, 0, 0))
+
+
+class CapsLabel:
+    """Altın stil: komşu devletler için küçük harf aralıklı yazı."""
+
+    def __init__(self, lonlat, text, t_in=0.5, t_out=None, size=22):
+        self.lonlat, self.t_in, self.t_out = lonlat, t_in, t_out
+        self.tile = h.caps_label(text, size)
+
+    def draw(self, img, t, proj):
+        if t < self.t_in:
+            return img
+        f = ramp(t, self.t_in, 0.5) * (1 - ramp(t, self.t_out, 0.5) if self.t_out is not None else 1.0)
+        if f <= 0:
+            return img
+        return h.stamp(img, self.tile, *proj(*self.lonlat), alpha=f, shadow=(0.08, 0, 0.03, 160))
+
+
+class City:
+    """Altın stil: şehir noktası (başkent için altın yıldız) + ad."""
+
+    def __init__(self, lonlat, text, t_in=0.5, t_out=None, star=False, size=26):
+        self.lonlat, self.t_in, self.t_out = lonlat, t_in, t_out
+        self.tile = h.city_tile(text, size, star)
+
+    def draw(self, img, t, proj):
+        if t < self.t_in:
+            return img
+        f = 1 - ramp(t, self.t_out, 0.4) if self.t_out is not None else 1.0
+        if f <= 0:
+            return img
+        return h.stamp(img, _scaled(self.tile, h.pop_scale((t - self.t_in) / 0.35)), *proj(*self.lonlat),
+                       alpha=f, shadow=(0.05, 0, 0.03, 200))
+
+
+class Caption:
+    """Altın stil: alt solda olay başlığı ('1302 · BAFEUS SAVAŞI'), soldan kayarak girer."""
+
+    def __init__(self, t_in, t_out, title, subtitle=None):
+        self.t_in, self.t_out = t_in, t_out
+        self.tile = h.caption(title, subtitle)
+
+    def draw(self, img, t, proj):
+        if t < self.t_in or t > self.t_out + 0.6:
+            return img
+        a = ramp(t, self.t_in, 0.5) * (1 - ramp(t, self.t_out, 0.5))
+        if a <= 0:
+            return img
+        x = 80 - 40 * (1 - ramp(t, self.t_in, 0.5)) + self.tile.size[0] / 2
+        return h.stamp(img, self.tile, x, OUT[1] - 250, alpha=a, shadow=(0.03, 0, 0.02, 180))
+
+
+class Medallion:
+    """
+    Kullanıcının görseli için Kingsmap tarzı madalyon. Dosya yoksa sessizce atlanır (uyarı yazılır).
+      shape: "circle" (nesne/sahne) veya "diamond" (portre)
+      offset: konuma göre piksel kaydırma (işaretin/yazının üstünü kapatmamak için)
+    """
+
+    def __init__(self, path, lonlat, t_in, t_out=None, size=150, shape="circle", offset=(0, 0)):
+        self.lonlat, self.t_in, self.t_out, self.offset = lonlat, t_in, t_out, offset
+        self.tile = None
+        if os.path.exists(path):
+            self.tile = h.medallion(path, size, shape)
+        else:
+            print(f"  [madalyon] görsel yok, atlandı: {os.path.relpath(path, HERE)}", flush=True)
+
+    def draw(self, img, t, proj):
+        if self.tile is None or t < self.t_in:
+            return img
+        f = 1 - ramp(t, self.t_out, 0.4) if self.t_out is not None else 1.0
+        if f <= 0:
+            return img
+        x, y = proj(*self.lonlat)
+        return h.stamp(img, _scaled(self.tile, h.pop_scale((t - self.t_in) / 0.4)), x + self.offset[0],
+                       y + self.offset[1], alpha=f, shadow=(0.07, 0.02, 0.05, 190))
+
+
 def _scaled(tile, s):
     if s <= 0:
         return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
@@ -146,8 +240,16 @@ class Shot:
     """
 
     def __init__(self, name, duration, canvases, colors, base_year, steps=(), hatches=(), camera=(),
-                 events=(), year_fn=None, pill=True, polities="polities_1200_1700.geojson", data=None):
-        self.name, self.duration = name, duration
+                 events=(), year_fn=None, pill=True, polities="polities_1200_1700.geojson", data=None,
+                 time_scale=1.0, style="kingsmap", glow=None, ruler=None, kicker=None, timeline=None, legend=None,
+                 header_pos="left"):
+        # style="altin": koyu lacivert/altın stil (kanalın Shorts'u). ruler: hükümdar satırı, kicker: üst küçük başlık,
+        # timeline: (başlangıç, bitiş, [işaret yılları]), legend: [(etiket, renk, taralı_mı)]
+        self.style, self.ruler, self.kicker, self.timeline, self.legend = style, ruler, kicker, timeline, legend
+        self.header_pos = header_pos  # "left" | "right": yıl başlığı köşesi (önemli harita alanını kapatmasın)
+        h.use_style(style)
+        # time_scale: gerçek süre / tasarım süresi. Tüm zamanlamalar (kamera, olaylar, geçişler) aynı oranda kayar.
+        self.name, self.duration, self.time_scale = name, duration * time_scale, time_scale
         self.steps, self.hatches, self.camera, self.events = list(steps), list(hatches), list(camera), list(events)
         self.year_fn, self.pill, self.base_year = year_fn, pill, base_year
         data = data or os.path.join(HERE, "veri")
@@ -155,7 +257,8 @@ class Shot:
         self.cvs = []
         for center, width, size in canvases:
             v = h.View(center=center, width_deg=width, size=size)
-            sc = h.Scene(v, os.path.join(data, "ne"), os.path.join(HERE, polities), os.path.join(data, "terrain"), colors)
+            sc = h.Scene(v, os.path.join(data, "ne"), os.path.join(HERE, polities), os.path.join(data, "terrain"), colors,
+                         glow=glow)
             self.cvs.append(self._prepare(sc))
         print(f"[{name}] katmanlar hazır {time.time() - t0:.1f} sn", flush=True)
 
@@ -238,7 +341,8 @@ class Shot:
             al = np.where(d >= 0, np.clip((r - d) / fe, 0, 1), float(p >= 0.5))
             glow = np.exp(-((d - r + fe / 2) / fe) ** 2) * 70 * (al > 0) * is_main * (d >= 0)
             img = c["comp"][y0].copy()
-            img[idx] = c["comp"][y0][idx] * (1 - al[:, None]) + c["comp"][y1][idx] * al[:, None] + glow[:, None]
+            gcol = np.array(h.STYLE.get("glow_color", (255, 255, 255)), np.float32) / 255.0
+            img[idx] = c["comp"][y0][idx] * (1 - al[:, None]) + c["comp"][y1][idx] * al[:, None] + glow[:, None] * gcol
         if img is None:
             img = c["comp"][y].copy() if active_h else c["comp"][y]
         for t0, t1, idx, dist, dmax, alt in active_h:
@@ -267,7 +371,8 @@ class Shot:
         k = ks[-1]
         return k[1], k[2]
 
-    def frame(self, t):
+    def frame(self, t_real):
+        t = t_real / self.time_scale
         self._t = t
         center, width = self.cam_at(t)
         view = h.View(center=center, width_deg=width, size=OUT)
@@ -294,11 +399,40 @@ class Shot:
         img = out.convert("RGBA")
         for ev in self.events:
             img = ev.draw(img, t, view.project)
+        if self.style == "altin":
+            return self._hud_altin(img, t).convert("RGB")
         if self.pill:
             ps = h.pop_scale(t / 0.4) if t < 0.4 else 1.0
             pill = h.year_pill(int(round(self.year_at(t))), 76)
             img = h.stamp(img, _scaled(pill, ps), OUT[0] / 2, OUT[1] - 78, shadow=(0.08, 0, 0.04, 140))
         return img.convert("RGB")
+
+    def _hud_altin(self, img, t):
+        # üst ve altta okunurluk için koyu geçiş
+        if not hasattr(self, "_grad"):
+            g = np.zeros((OUT[1], 1), np.float32)
+            yy = np.arange(OUT[1])
+            g[:, 0] = np.clip(1 - yy / 300, 0, 1) ** 1.6 * 0.55 + np.clip((yy - (OUT[1] - 300)) / 300, 0, 1) ** 1.6 * 0.85
+            a2 = np.repeat(g, OUT[0], axis=1)
+            xx = np.arange(OUT[0])[None, :]
+            cx = xx if self.header_pos == "left" else (OUT[0] - xx)
+            corner = np.clip(1 - np.hypot(cx / 900, yy[:, None] / 330), 0, 1) ** 1.4 * 0.75  # başlık köşesi
+            a = (np.clip(a2 + corner, 0, 0.92) * 255).astype(np.uint8)
+            self._grad = Image.new("RGBA", OUT, (4, 6, 10, 0))
+            self._grad.putalpha(Image.fromarray(a))
+        img.alpha_composite(self._grad)
+        yr = int(round(self.year_at(t)))
+        hd = h.header(yr, self.ruler, self.kicker)
+        hx = 70 + hd.size[0] / 2 if self.header_pos == "left" else OUT[0] - 70 - hd.size[0] / 2
+        img = h.stamp(img, hd, hx, 40 + hd.size[1] / 2, alpha=ramp(t, 0, 0.5), shadow=(0, 0, 0, 0))
+        if self.timeline:
+            st, en, marks = self.timeline
+            tl = h.timeline(yr, st, en, marks)
+            img = h.stamp(img, tl, OUT[0] / 2, OUT[1] - 58, shadow=(0, 0, 0, 0))
+        if self.legend:
+            lg = h.legend(self.legend)
+            img = h.stamp(img, lg, OUT[0] / 2, OUT[1] - 120, alpha=ramp(t, 0.3, 0.5), shadow=(0, 0, 0, 0))
+        return img
 
     def _render_canvas(self, c, view):
         cv = c["sc"].view
@@ -311,9 +445,8 @@ class Shot:
         if stills:
             outs = []
             for s in stills:
-                self._t = s
                 p = path.replace(".mp4", f"_{s:04.1f}s.png")
-                self.frame(s).save(p)
+                self.frame(s * self.time_scale).save(p)  # kare saniyeleri tasarım zamanıdır
                 outs.append(p)
             return outs
         t0 = time.time()
@@ -323,29 +456,54 @@ class Shot:
              "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-pix_fmt", "yuv420p",
              path], stdin=subprocess.PIPE)
         for i in range(n):
-            self._t = i / fps
-            ff.stdin.write(self.frame(self._t).tobytes())
+            ff.stdin.write(self.frame(i / fps).tobytes())
         ff.stdin.close()
         ff.wait()
         print(f"[{self.name}] {n} kare -> {path} ({time.time() - t0:.0f} sn)", flush=True)
         return path
 
 
-def concat(paths, out, xfade=0.5, fps=30):
-    """Sahneleri kısa çapraz geçişlerle birleştir."""
-    if len(paths) == 1:
-        os.replace(paths[0], out)
-        return out
+def concat(paths, out, xfade=0.5, fps=30, audio=None, music=None, lead=0.4, music_db=-20):
+    """
+    Sahneleri kısa çapraz geçişlerle birleştir.
+    audio: sahne başına ses dosyası listesi (None olabilir); her ses kendi sahnesinin başına (+lead sn) yerleşir.
+    music: isteğe bağlı fon müziği (döngüye alınır, sona doğru kısılır).
+    """
     durs = [float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                                            "-of", "csv=p=0", p]).strip()) for p in paths]
     inputs = sum((["-i", p] for p in paths), [])
     chain, last, offset = [], "[0:v]", 0.0
+    starts = [0.0]
     for i in range(1, len(paths)):
         offset += durs[i - 1] - xfade
+        starts.append(offset)
         lbl = f"[v{i}]"
         chain.append(f"{last}[{i}:v]xfade=transition=fade:duration={xfade}:offset={offset:.3f}{lbl}")
         last = lbl
+    if len(paths) == 1:
+        chain.append("[0:v]null[v0]")
+        last = "[v0]"
+    total = starts[-1] + durs[-1]
+    maps = ["-map", last]
+    n_in = len(paths)
+    amix = []
+    for i, a in enumerate(audio or []):
+        if a:
+            inputs += ["-i", a]
+            ms = int((starts[i] + lead) * 1000)
+            chain.append(f"[{n_in}:a]aresample=48000,adelay={ms}|{ms}[a{i}]")
+            amix.append(f"[a{i}]")
+            n_in += 1
+    if music:
+        inputs += ["-stream_loop", "-1", "-i", music]
+        chain.append(f"[{n_in}:a]aresample=48000,volume={music_db}dB,atrim=0:{total:.2f},"
+                     f"afade=t=out:st={max(0, total - 3):.2f}:d=3[mus]")
+        amix.append("[mus]")
+        n_in += 1
+    if amix:
+        chain.append(f"{''.join(amix)}amix=inputs={len(amix)}:normalize=0:duration=longest,atrim=0:{total:.2f}[aout]")
+        maps += ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
     subprocess.check_call(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(chain),
-                           "-map", last, "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
+                           *maps, "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
                            "-r", str(fps), "-movflags", "+faststart", out])
     return out

@@ -13,7 +13,11 @@ import os
 import numpy as np
 
 import harita as h
-from sahne import Arrow, Badge, CityMarker, FlagLabel, Ripple, Shot, concat, HERE
+import glob
+import subprocess
+
+from sahne import (Arrow, Badge, Caption, CapsLabel, City, CityMarker, FlagLabel, GoldLabel, Medallion,
+                   Ripple, Shot, concat, HERE)
 
 P = h.PALETTE
 # Bölüm boyunca sabit renkler (bir devletin rengi video boyunca değişmez)
@@ -81,116 +85,202 @@ def hatch_region(name, lon_min=-180, lon_max=180, lat_min=-90, lat_max=90):
     return fn
 
 
+STYLE = "altin"
+KICKER = "Bölüm 1 · Kuruluş"
+TIMELINE = (1240, 1922, [1243, 1302, 1326, 1331, 1453, 1529])
+# altın stil renkleri (kanalın Shorts'undan): ana devlet koyu kırmızı, diğerleri kısık
+A_OSM = (184, 33, 40)       # #B82128
+A_BIZ = (96, 74, 120)       # kısık mor
+A_SEL = (150, 94, 46)       # kısık turuncu-kahve
+A_MOG = (74, 111, 94)       # #4A6F5E (Shorts'taki Safevi yeşili)
+A_ILH = (74, 111, 94)
+A_KAR = (112, 66, 74)
+LEG_OSM = [("Osmanlı toprakları", A_OSM, False)]
+
+
+def common(**kw):
+    kw.setdefault("style", STYLE)
+    kw.setdefault("kicker", KICKER)
+    kw.setdefault("timeline", TIMELINE)
+    return kw
+
+
 def shot_A():
     d = dur("A")
-    return Shot("A_kanca", d,
-                canvases=[((30.0, 40.05), 7.0, (2880, 1620)), ((27.5, 39.5), 20.0, (3840, 2160)),
-                          ((22.5, 41.0), 58.0, (3840, 2160))],
-                colors={"Ottoman Empire": C_OSM, "Byzantine Empire": C_BIZ},
-                base_year=1310,
-                steps=[(1310, 1362, 9.4, 11.4), (1362, 1453, 11.6, 13.8), (1453, 1520, 14.0, 16.4),
-                       (1520, 1529, 16.6, 17.6)],
-                camera=[(0, (30.1, 40.1), 6.6), (3.6, (30.05, 40.1), 6.2), (8.8, (24.0, 40.5), 47.0),
-                        (d, (22.5, 42.3), 44.0)],
-                events=[CityMarker(SOGUT, "Söğüt", 0.4, t_out=4.0),
-                        FlagLabel((30.85, 40.3), "Osmanlı", "ottoman", t_in=0.8, t_out=4.2),
-                        FlagLabel((28.6, 40.85), "Bizans", "byzantine", t_in=1.3, t_out=4.2),
-                        FlagLabel((34.0, 38.6), "Osmanlı", "ottoman", t_in=14.2),
-                        Arrow(BUDIN, VIYANA, 17.8, 0.9, bend=0.3, width=26),
-                        Ripple(VIYANA, 18.4, d, size=70)])
+    return Shot("A_kanca", d, **common(
+        canvases=[((30.0, 40.05), 7.0, (2880, 1620)), ((27.5, 39.5), 20.0, (3840, 2160)),
+                  ((22.5, 41.0), 58.0, (3840, 2160))],
+        colors={"Ottoman Empire": A_OSM, "Byzantine Empire": A_BIZ},
+        base_year=1310,
+        steps=[(1310, 1362, 9.4, 11.4), (1362, 1453, 11.6, 13.8), (1453, 1520, 14.0, 16.4),
+               (1520, 1529, 16.6, 17.6)],
+        camera=[(0, (30.1, 40.1), 6.6), (3.6, (30.05, 40.1), 6.2), (8.8, (24.0, 40.5), 47.0),
+                (d, (22.5, 42.3), 44.0)],
+        kicker="Osmanlı İmparatorluğu",
+        legend=LEG_OSM,
+        events=[City(SOGUT, "Söğüt", 0.4, t_out=4.0),
+                GoldLabel((30.75, 40.32), "Osmanlı\nBeyliği", t_in=0.8, t_out=4.2, size=50),
+                CapsLabel((29.3, 41.05), "Bizans\nİmparatorluğu", t_in=1.3, t_out=4.2),
+                City(ISTANBUL, "İstanbul", 13.4, star=True),
+                Caption(13.4, 16.0, "1453 · İstanbul'un fethi", "Bizans İmparatorluğu sona erdi"),
+                GoldLabel((33.5, 38.7), "Osmanlı\nİmparatorluğu", t_in=14.4, size=56),
+                City(VIYANA, "Viyana", 17.9),
+                Arrow(BUDIN, VIYANA, 17.8, 0.9, bend=0.3, width=24),
+                Ripple(VIYANA, 18.4, d, size=70),
+                Caption(18.4, d, "1529 · Viyana kuşatması", "Osmanlı orduları Orta Avrupa'da")]))
 
 
 def shot_B():
     d = dur("B")
-    return Shot("B_kosedag", d,
-                canvases=[((36.0, 39.3), 22.0, (3840, 2160))],
-                colors={"Sultanate of Rum": C_SEL, "Mongol Empire": C_MOG, "Nicaean Empire": C_BIZ},
-                base_year=1243, year_fn=lambda t: 1243,
-                hatches=[(14.6, 18.0, lambda sc, lab: lab == sc.ids["Sultanate of Rum"], C_MOG, KOSEDAG)],
-                camera=[(0, (35.0, 39.3), 19.0), (d, (36.0, 39.4), 16.5)],
-                events=[FlagLabel((32.6, 38.6), "Anadolu Selçuklu", t_in=4.0, text_size=46),
-                        FlagLabel((43.0, 41.9), "Moğollar", t_in=6.0, text_size=46),
-                        Arrow((43.2, 40.6), KOSEDAG, 7.0, 1.2, bend=0.25, width=34),
-                        Ripple(KOSEDAG, 8.6, 15.0, size=90),
-                        CityMarker(KOSEDAG, "Kösedağ", 8.8, t_out=15.0)])
+    return Shot("B_kosedag", d, **common(
+        canvases=[((36.0, 39.3), 22.0, (3840, 2160))],
+        colors={"Sultanate of Rum": A_SEL, "Mongol Empire": A_MOG},
+        base_year=1243, year_fn=lambda t: 1243,
+        ruler="Selçuklu Sultanı: II. Gıyaseddin Keyhüsrev",
+        hatches=[(14.6, 18.0, lambda sc, lab: lab == sc.ids["Sultanate of Rum"], A_MOG, KOSEDAG)],
+        camera=[(0, (35.0, 39.3), 19.0), (d, (36.0, 39.4), 16.5)],
+        legend=[("Anadolu Selçuklu", A_SEL, False), ("Moğol egemenliği", A_MOG, True)],
+        events=[GoldLabel((32.6, 38.7), "Anadolu\nSelçuklu Devleti", t_in=4.0, size=46),
+                CapsLabel((43.0, 41.9), "Moğollar", t_in=6.0, size=26),
+                CapsLabel((29.0, 40.6), "İznik\nİmparatorluğu", t_in=4.6),
+                Arrow((43.2, 40.6), KOSEDAG, 7.0, 1.2, bend=0.25, width=30),
+                Ripple(KOSEDAG, 8.6, 15.0, size=90),
+                City(KOSEDAG, "Kösedağ", 8.8, t_out=15.0),
+                Caption(8.8, 14.2, "1243 · Kösedağ Savaşı", "Moğollar Selçuklu ordusunu yendi"),
+                Caption(14.8, d, "Moğol egemenliği", "Selçuklular vergi veren bir devlete dönüştü")]))
 
 
 def shot_C():
     d = dur("C")
-    return Shot("C_beylikler", d,
-                canvases=[((30.4, 39.9), 9.5, (2880, 1620)), ((32.5, 39.3), 19.0, (3840, 2160))],
-                colors={"Ottoman Empire": C_OSM, "Byzantine Empire": C_BIZ, "Ilkhanate": C_MOG,
-                        "Sultanate of Rum": C_SEL, "Beylik of Karaman": C_KAR},
-                base_year=1294,
-                steps=[(1294, 1310, 5.5, 10.5, (34.5, 38.6))],
-                year_fn=lambda t: 1294 + 6 * min(max((t - 5.5) / 5.0, 0), 1),  # harita 1305–1313 verisi; kapsül 1300'de durur
-                camera=[(0, (32.5, 39.3), 17.0), (19.0, (32.3, 39.3), 15.5), (d - 1.0, (30.3, 39.9), 8.4),
-                        (d, (30.3, 39.9), 8.2)],
-                events=[FlagLabel((38.6, 39.0), "İlhanlı", t_in=0.8, t_out=19.0, text_size=44),
-                        FlagLabel((27.5, 41.4), "Bizans", "byzantine", t_in=1.4),
-                        FlagLabel((33.4, 37.25), "Karamanoğulları", t_in=11.5, t_out=18.5, text_size=34),
-                        FlagLabel((29.8, 39.05), "Germiyanoğulları", t_in=12.6, t_out=18.5, text_size=34),
-                        FlagLabel((27.6, 37.95), "Aydınoğulları", t_in=13.7, t_out=18.5, text_size=30),
-                        FlagLabel((28.4, 37.15), "Menteşeoğulları", t_in=14.6, t_out=18.5, text_size=30),
-                        FlagLabel((31.0, 40.25), "Osmanlı", "ottoman", t_in=d - 5.5),
-                        Ripple(SOGUT, d - 5.8, d, size=60)])
+    return Shot("C_beylikler", d, **common(header_pos="right",
+        canvases=[((30.4, 39.9), 9.5, (2880, 1620)), ((32.5, 39.3), 19.0, (3840, 2160))],
+        colors={"Ottoman Empire": A_OSM, "Byzantine Empire": A_BIZ, "Ilkhanate": A_ILH,
+                "Sultanate of Rum": A_SEL, "Beylik of Karaman": A_KAR},
+        base_year=1294,
+        steps=[(1294, 1310, 5.5, 10.5, (34.5, 38.6))],
+        year_fn=lambda t: 1294 + 6 * min(max((t - 5.5) / 5.0, 0), 1),
+        camera=[(0, (32.5, 39.3), 17.0), (19.0, (32.3, 39.3), 15.5), (d - 1.0, (30.3, 39.9), 8.4),
+                (d, (30.3, 39.9), 8.2)],
+        legend=LEG_OSM,
+        events=[CapsLabel((38.6, 39.0), "İlhanlı", t_in=0.8, t_out=19.0, size=26),
+                CapsLabel((28.9, 41.05), "Bizans\nİmparatorluğu", t_in=1.4),
+                Caption(11.0, 18.6, "Anadolu beylikleri", "Selçuklu otoritesi dağılıyor"),
+                CapsLabel((33.4, 37.25), "Karamanoğulları", t_in=11.5, t_out=18.5),
+                CapsLabel((29.8, 39.05), "Germiyanoğulları", t_in=12.6, t_out=18.5),
+                CapsLabel((27.6, 37.95), "Aydınoğulları", t_in=13.7, t_out=18.5, size=20),
+                CapsLabel((28.4, 37.15), "Menteşeoğulları", t_in=14.6, t_out=18.5, size=20),
+                GoldLabel((31.15, 40.3), "Osmanlı\nBeyliği", t_in=d - 5.5, size=48),
+                Ripple(SOGUT, d - 5.8, d, size=60)]))
 
 
 def shot_D():
     d = dur("D")
-    return Shot("D_osman", d,
-                canvases=[((29.9, 40.1), 7.0, (2880, 1620))],
-                colors={"Ottoman Empire": C_OSM, "Byzantine Empire": C_BIZ, "Beylik of Karasi": P["arduvaz"],
-                        "Germiyanids": P["hardal"]},
-                base_year=1310, year_fn=lambda t: 1300,
-                camera=[(0, (30.0, 40.05), 5.6), (d, (29.85, 40.2), 4.7)],
-                events=[CityMarker(SOGUT, "Söğüt", 0.6),
-                        FlagLabel((30.75, 40.18), "Osmanlı", "ottoman", t_in=1.4),
-                        FlagLabel((28.3, 40.95), "Bizans", "byzantine", t_in=2.6),
-                        Arrow((30.05, 40.15), IZNIK, d - 9.0, 0.9, t_out=d - 0.6, bend=-0.2, width=24),
-                        Arrow((30.0, 40.05), BURSA, d - 8.3, 0.9, t_out=d - 0.6, bend=0.25, width=24),
-                        Arrow((30.35, 40.25), IZMIT, d - 7.6, 0.9, t_out=d - 0.6, bend=0.2, width=24)])
+    return Shot("D_osman", d, **common(header_pos="right",
+        canvases=[((29.9, 40.1), 7.0, (2880, 1620))],
+        colors={"Ottoman Empire": A_OSM, "Byzantine Empire": A_BIZ},
+        base_year=1310, year_fn=lambda t: 1300,
+        ruler="Osmanlı Beyi: Osman Bey",
+        camera=[(0, (30.0, 40.05), 5.6), (d, (29.85, 40.2), 4.7)],
+        legend=LEG_OSM,
+        events=[City(SOGUT, "Söğüt", 0.6),
+                GoldLabel((30.85, 40.3), "Osmanlı\nBeyliği", t_in=1.4, size=52),
+                CapsLabel((29.45, 40.98), "Bizans\nİmparatorluğu", t_in=2.6, size=24),
+                Caption(4.0, 11.0, "Ertuğrul ve Söğüt", "Osmanlı kroniklerindeki anlatı (rivayet)"),
+                Arrow((30.05, 40.15), IZNIK, d - 9.0, 0.9, t_out=d - 0.6, bend=-0.2, width=22),
+                Arrow((30.0, 40.05), BURSA, d - 8.3, 0.9, t_out=d - 0.6, bend=0.25, width=22),
+                Arrow((30.35, 40.25), IZMIT, d - 7.6, 0.9, t_out=d - 0.6, bend=0.2, width=22),
+                Caption(d - 9.0, d, "Sınırda akınlar", "Bizans topraklarına doğru")]))
 
 
 def shot_E():
     d = dur("E")
-    return Shot("E_bafeus", d,
-                canvases=[((29.8, 40.3), 7.0, (2880, 1620))],
-                colors={"Ottoman Empire": C_OSM, "Byzantine Empire": C_BIZ, "Beylik of Karasi": P["arduvaz"],
-                        "Germiyanids": P["hardal"]},
-                base_year=1310, year_fn=lambda t: 1302,
-                hatches=[(d - 11.5, d - 7.5, hatch_ellipse("Byzantine Empire", (29.55, 40.42), 1.35, 0.62), C_OSM, BAFEUS)],
-                camera=[(0, (29.85, 40.2), 4.7), (d, (29.6, 40.4), 4.3)],
-                events=[FlagLabel((30.75, 40.18), "Osmanlı", "ottoman", t_in=0.3),
-                        FlagLabel((28.3, 40.95), "Bizans", "byzantine", t_in=0.5),
-                        Arrow((28.95, 40.95), (29.65, 40.68), 3.0, 1.0, t_out=12.0, bend=0.25, width=26,
-                              color=(245, 245, 245)),
-                        Arrow((30.15, 40.08), (29.8, 40.58), 4.6, 1.0, t_out=12.0, bend=-0.3, width=30),
-                        Ripple(BAFEUS, 6.0, 14.0, size=90),
-                        CityMarker(BAFEUS, "Bafeus", 6.2, t_out=14.0),
-                        CityMarker(BURSA, "Bursa", d - 6.0),
-                        CityMarker(IZNIK, "İznik", d - 5.6),
-                        CityMarker(IZMIT, "İzmit", d - 5.2)])
+    return Shot("E_bafeus", d, **common(header_pos="right",
+        canvases=[((29.8, 40.3), 7.0, (2880, 1620))],
+        colors={"Ottoman Empire": A_OSM, "Byzantine Empire": A_BIZ},
+        base_year=1310, year_fn=lambda t: 1302,
+        ruler="Osmanlı Beyi: Osman Bey",
+        hatches=[(d - 11.5, d - 7.5, hatch_ellipse("Byzantine Empire", (29.55, 40.42), 1.35, 0.62), A_OSM, BAFEUS)],
+        camera=[(0, (29.85, 40.2), 4.7), (d, (29.6, 40.4), 4.3)],
+        legend=LEG_OSM + [("Bizans denetimi zayıfladı", A_OSM, True)],
+        events=[GoldLabel((30.85, 40.3), "Osmanlı\nBeyliği", t_in=0.3, size=52),
+                CapsLabel((29.45, 40.98), "Bizans\nİmparatorluğu", t_in=0.5, size=24),
+                Arrow((28.95, 40.95), (29.65, 40.68), 3.0, 1.0, t_out=12.0, bend=0.25, width=24,
+                      color=(235, 232, 225)),
+                Arrow((30.15, 40.08), (29.8, 40.58), 4.6, 1.0, t_out=12.0, bend=-0.3, width=26),
+                Ripple(BAFEUS, 6.0, 14.0, size=90),
+                City(BAFEUS, "Bafeus", 6.2, t_out=14.0),
+                Caption(6.2, 14.0, "1302 · Bafeus Savaşı", "Bazı tarihçilere göre 1301"),
+                City(BURSA, "Bursa", d - 6.0),
+                City(IZNIK, "İznik", d - 5.6),
+                City(IZMIT, "İzmit", d - 5.2),
+                Caption(d - 6.0, d, "Surlu şehirler direniyor", "Bursa, İznik ve İzmit Bizans'ta")]))
 
 
 def shot_F():
     d = dur("F")
-    return Shot("F_bursa", d,
-                canvases=[((29.5, 40.3), 9.5, (2880, 1620))],
-                colors={"Ottoman Empire": C_OSM, "Byzantine Empire": C_BIZ, "Beylik of Karasi": P["arduvaz"],
-                        "Germiyanids": P["hardal"], "Second Bulgarian Empire": P["zeytin"]},
-                base_year=1310,
-                steps=[(1310, 1330, 3.4, 6.6), (1330, 1340, 7.2, 9.6)],
-                camera=[(0, (29.6, 40.4), 4.3), (11.0, (29.4, 40.35), 6.0), (d, (28.6, 40.5), 6.6)],
-                events=[FlagLabel((30.75, 40.18), "Osmanlı", "ottoman", t_in=0.3),
-                        FlagLabel((28.3, 40.95), "Bizans", "byzantine", t_in=0.5),
-                        Arrow((30.1, 40.3), (29.2, 40.24), 0.8, 1.0, t_out=3.4, bend=-0.3, width=30),
-                        Ripple(BURSA, 1.4, 5.6, size=85),
-                        Badge(BURSA, 5.3), Badge(IZNIK, 8.0),
-                        Arrow((28.7, 40.3), (26.9, 40.55), d - 4.5, 1.2, bend=-0.3, width=34)])
+    return Shot("F_bursa", d, **common(header_pos="right",
+        canvases=[((29.5, 40.3), 9.5, (2880, 1620))],
+        colors={"Ottoman Empire": A_OSM, "Byzantine Empire": A_BIZ},
+        base_year=1310,
+        steps=[(1310, 1330, 3.4, 6.6), (1330, 1340, 7.2, 9.6)],
+        ruler="Osmanlı Beyi: Orhan Bey",
+        camera=[(0, (29.6, 40.4), 4.3), (11.0, (29.4, 40.35), 6.0), (d, (28.6, 40.5), 6.6)],
+        legend=LEG_OSM,
+        events=[GoldLabel((30.85, 40.3), "Osmanlı\nBeyliği", t_in=0.3, size=52),
+                CapsLabel((29.45, 40.98), "Bizans\nİmparatorluğu", t_in=0.5, size=24),
+                Arrow((30.1, 40.3), (29.2, 40.24), 0.8, 1.0, t_out=3.4, bend=-0.3, width=26),
+                Ripple(BURSA, 1.4, 5.6, size=85),
+                City(BURSA, "Bursa", 5.3, star=True),
+                Caption(5.3, 8.0, "1326 · Bursa'nın fethi", "Bursa beyliğin merkezi oldu"),
+                City(IZNIK, "İznik", 8.0),
+                Caption(8.2, 11.5, "1331 · İznik'in fethi", None),
+                Arrow((28.7, 40.3), (26.9, 40.55), d - 4.5, 1.2, bend=-0.3, width=30)]))
 
 
 SHOTS = {"A": shot_A, "B": shot_B, "C": shot_C, "D": shot_D, "E": shot_E, "F": shot_F}
+
+# ---------------------------------------------------------------- kullanıcının görselleri ve sesi
+# Görseller: gorseller/<ad>.png (kare, ~1024 px, resim tarzı). Dosya yoksa o madalyon atlanır.
+# (dosya, konum, giriş sn, çıkış sn, biçim, piksel kaydırma) — zamanlar tasarım zamanıdır (ses gelince otomatik ölçeklenir)
+GORSEL = os.path.join(HERE, "gorseller")
+MEDALLIONS = {
+    "A": [("viyana_kusatmasi", VIYANA, 18.6, None, "circle", (-150, 40))],
+    "B": [("selcuklu_sultani", (32.6, 38.6), 4.4, None, "diamond", (0, -120)),
+          ("mogol_suvarisi", (43.0, 41.9), 6.4, None, "circle", (-10, 130)),
+          ("kosedag_savasi", KOSEDAG, 9.2, 15.0, "circle", (0, -150))],
+    "C": [("turkmen_beyi", (31.0, 38.3), 11.3, 18.5, "circle", (0, 0))],
+    "D": [("osman_bey", SOGUT, 1.0, None, "diamond", (-190, 20)),
+          ("kronik", (28.4, 39.75), 11.5, 21.0, "circle", (0, 0))],
+    "E": [("bizans_askerleri", (28.95, 40.95), 3.2, 12.0, "circle", (-60, -130)),
+          ("bafeus_savasi", BAFEUS, 6.6, 14.0, "circle", (0, -160))],
+    "F": [("orhan_gazi", (30.75, 40.18), 0.7, None, "diamond", (0, -190)),
+          ("bursa_kusatmasi", BURSA, 1.6, 6.0, "circle", (0, -160))],
+}
+
+
+def audio_for(key):
+    """ses/bolum1_<sahne>.(mp3|wav|m4a|ogg) varsa yolunu döndür."""
+    for f in sorted(glob.glob(os.path.join(HERE, "ses", f"bolum1_{key}.*"))):
+        return f
+    return None
+
+
+def audio_len(path):
+    return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                          "-of", "csv=p=0", path]).strip())
+
+
+def build(key):
+    shot = SHOTS[key]()
+    for name, ll, t_in, t_out, shape, off in MEDALLIONS.get(key, []):
+        shot.events.append(Medallion(os.path.join(GORSEL, name + ".png"), ll, t_in, t_out, shape=shape, offset=off))
+    a = audio_for(key)
+    if a:
+        real = audio_len(a) + 1.2  # sesin başında 0,4 sn, sonunda ~0,8 sn boşluk
+        shot.time_scale = real / shot.duration
+        shot.duration = real
+        print(f"[{key}] ses: {os.path.basename(a)} -> sahne {real:.1f} sn (ölçek {shot.time_scale:.2f})", flush=True)
+    return shot
 
 
 def srt_time(s):
@@ -223,12 +313,13 @@ if __name__ == "__main__":
     if a.still:
         for part in a.still.split(";"):
             k, ts = part.split(":")
-            for p in SHOTS[k]().render(os.path.join(out, f"bolum1_{k}.mp4"), stills=[float(x) for x in ts.split(",")]):
+            for p in build(k).render(os.path.join(out, f"bolum1_{k}.mp4"), stills=[float(x) for x in ts.split(",")]):
                 print("kare:", p)
     else:
         keys = a.only.split(",")
-        paths = [SHOTS[k]().render(os.path.join(out, f"bolum1_{k}.mp4")) for k in keys]
+        paths = [build(k).render(os.path.join(out, f"bolum1_{k}.mp4")) for k in keys]
         if len(keys) == len(SHOTS):
-            concat(paths, os.path.join(out, "bolum1.mp4"))
+            music = next(iter(sorted(glob.glob(os.path.join(HERE, "ses", "muzik.*")))), None)
+            concat(paths, os.path.join(out, "bolum1.mp4"), audio=[audio_for(k) for k in keys], music=music)
             write_srt(keys, os.path.join(out, "bolum1.srt"))
             print("bitti:", os.path.join(out, "bolum1.mp4"))

@@ -32,7 +32,10 @@ STYLE = {
     "border": (245, 243, 238),
     "border_alpha": 0.90,
     "border_px_1080": 2.4,          # 1080p çıktıda sınır kalınlığı
-    "shade_strength": 0.75,
+    "shade_strength": 0.75,         # gri karada kabartma şiddeti
+    "shade_colored": 0.40,          # renkli devletlerde kabartma (Kingsmap: renkler temiz kalır, dağlar hafif seçilir)
+    "cutout_shadow": 0.38,          # renkli devletlerin zemine düşen gölgesi ("kâğıttan kesilmiş" kabarıklık)
+    "rim_light": 0.10,              # renkli devletlerin kenarında hafif iç parlaklık
     "z_exaggeration": 3.0,
     "light_azimuth": 315,
     "light_altitude": 45,
@@ -45,6 +48,41 @@ STYLE = {
     "ripple": (255, 120, 88),
     "pill_bg": (27, 29, 34, 230),
 }
+
+STYLE["mode"] = "kingsmap"
+STYLE["glow"] = 0.0
+
+# "altın" stili: kanalın kendi Shorts videosundan ("Osmanlı'nın en geniş toprakları") ölçüldü.
+# Koyu lacivert deniz, neredeyse siyah kara, kısık komşu renkleri, koyu kırmızı ana devlet + parlayan altın sınır.
+STYLE_ALTIN = {
+    "mode": "altin",
+    "sea": (20, 38, 58),            # #14263A
+    "land": (36, 38, 35),           # #242623
+    "border": (150, 140, 112),
+    "border_alpha": 0.55,
+    "border_px_1080": 1.6,
+    "shade_strength": 0.22,
+    "shade_colored": 0.12,
+    "texture": 0.0,
+    "vignette": 0.55,
+    "cutout_shadow": 0.30,
+    "rim_light": 0.0,
+    "glow": 1.0,                    # ana devletin altın kenar parlaması
+    "glow_color": (236, 190, 96),
+    "gold": (236, 190, 96),
+    "ripple": (236, 190, 96),
+    "medal_cream": (201, 160, 80),
+}
+STYLE_KINGSMAP = dict(STYLE)
+
+# altın stilde gri yerine kullanılan kısık komşu renkleri (Shorts'tan)
+MUTED = [(60, 56, 42), (50, 63, 56), (69, 63, 75), (78, 70, 52), (59, 66, 80), (64, 74, 62), (82, 62, 58),
+         (55, 60, 48)]
+
+
+def use_style(name):
+    STYLE.update(STYLE_ALTIN if name == "altin" else STYLE_KINGSMAP)
+
 
 # Referanslardan okunan canlı palet
 PALETTE = {
@@ -201,7 +239,7 @@ class Scene:
     colors: {Cliopatria adı: (r,g,b)} — yalnızca bunlar renkli, diğer devletler gri.
     """
 
-    def __init__(self, view, ne_dir, polities_path, terrain_cache, colors):
+    def __init__(self, view, ne_dir, polities_path, terrain_cache, colors, glow=None):
         self.view = view
         self.colors = colors
         lon0, lat0, lon1, lat1 = view.bbox
@@ -215,6 +253,8 @@ class Scene:
         self.polities = [(p, g) for p, g in load_geojson(polities_path, clip) if not p["Name"].startswith("(")]
         self.names = sorted({p["Name"] for p, _ in self.polities})
         self.ids = {n: i + 1 for i, n in enumerate(self.names)}
+        main = next(iter(colors), None)
+        self.glow_id = self.ids.get(glow if glow is not None else main) if glow != "" else None
         self._labels = {}
         H, W = self.land.shape
         # sabit dokular
@@ -265,20 +305,34 @@ class Scene:
         """lab -> float RGB. hatch: isteğe bağlı (maske, renk) — taralı işgal bölgesi."""
         H, W = lab.shape
         pal = np.tile(np.array(STYLE["land"], np.float32), (len(self.names) + 1, 1))
+        if STYLE["mode"] == "altin":
+            for n, i in self.ids.items():
+                pal[i] = MUTED[int(hashlib.md5(n.encode()).hexdigest(), 16) % len(MUTED)]
         colored = np.zeros(len(self.names) + 1, bool)
         for n, c in self.colors.items():
             if n in self.ids:
                 pal[self.ids[n]] = c
                 colored[self.ids[n]] = True
-        rgb = pal[lab] * self.shade[..., None]
         col = colored[lab]
+        # renkli alanlarda kabartma daha hafif: renkler çamurlaşmaz
+        k = STYLE["shade_colored"] / STYLE["shade_strength"]
+        shade = np.where(col, 1 + (self.shade - 1) * k, self.shade)
+        rgb = pal[lab] * shade[..., None]
         rgb[col] *= self.texture[col][..., None]
+        # kenarda hafif iç parlaklık + dışa düşen yumuşak gölge
+        colf = col.astype(np.float32)
+        s1 = W / 1920
+        inner = colf - ndimage.gaussian_filter(colf, 3.0 * s1)
+        rgb += (np.clip(inner, 0, 1) * 255 * STYLE["rim_light"])[..., None]
+        sh = ndimage.gaussian_filter(ndimage.shift(colf, (6 * s1, 4 * s1), order=0), 7 * s1)
+        rgb *= (1 - STYLE["cutout_shadow"] * sh * (1 - colf))[..., None]
         if hatch is not None:
             m, c = hatch
             stripes = (np.add.outer(np.arange(H), np.arange(W)) // max(1, int(9 * W / 1920))) % 2 == 0  # Kingsmap: kalın çapraz şerit
             mm = m & stripes
-            rgb[mm] = np.array(c, np.float32) * self.shade[mm][..., None]
-        rgb[~self.land] = self.sea[~self.land]
+            rgb[mm] = np.array(c, np.float32) * shade[mm][..., None] * self.texture[mm][..., None]
+        sea_sh = 1 - STYLE["cutout_shadow"] * sh  # gölge denize de düşer
+        rgb[~self.land] = (self.sea * sea_sh[..., None])[~self.land]
         # sınırlar
         code = np.where(self.land, lab, -1)
         e = np.zeros((H, W), bool)
@@ -292,6 +346,15 @@ class Scene:
             e = ndimage.binary_dilation(e, iterations=it)
         ef = ndimage.gaussian_filter(e.astype(np.float32), 0.6) * STYLE["border_alpha"]
         rgb = rgb * (1 - ef[..., None]) + np.array(STYLE["border"], np.float32) * ef[..., None]
+        if STYLE["glow"] > 0 and getattr(self, "glow_id", None):
+            m = (lab == self.glow_id).astype(np.float32)
+            edge = np.clip(m - ndimage.grey_erosion(m, size=(max(2, int(3.4 * s1)),) * 2), 0, 1)
+            edge = ndimage.gaussian_filter(edge, 0.8 * s1)
+            gc = np.array(STYLE["glow_color"], np.float32)
+            outer = ndimage.gaussian_filter(edge, 12 * s1) * (1 - m) * 2.4
+            inner = ndimage.gaussian_filter(edge, 7 * s1) * m * 1.8
+            a = np.clip(edge * 1.0 + outer * 0.75 + inner * 0.55, 0, 1) * STYLE["glow"]
+            rgb = rgb * (1 - a[..., None]) + gc * a[..., None]
         return rgb * self.vignette[..., None]
 
 
@@ -522,3 +585,224 @@ def ripple(img, center, phase, size, color=None, rings=3):
     d.ellipse([c - r0, c - r0, c + r0, c + r0], fill=color + (255,))
     tile = tile.resize((S, S), Image.LANCZOS)
     return stamp(img, tile, *center, shadow=(0, 0, 0, 0))
+
+
+# ---------------------------------------------------------------- madalyonlar (kullanıcının görselleri)
+def medallion(image_path, size, shape="circle"):
+    """
+    Kingsmap tarzı resim madalyonu.
+      circle : krem çerçeveli yuvarlak (gemi, belge, kale gibi nesneler)
+      diamond: beyaz çerçeveli elmas (portreler; resim dik durur, maske elmas)
+    Görsel kare değilse ortadan kırpılır.
+    """
+    S = int(size)
+    ss = 3
+    B = S * ss
+    src = Image.open(image_path).convert("RGBA")
+    w, h = src.size
+    m = min(w, h)
+    src = src.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m))
+    out = Image.new("RGBA", (B, B), (0, 0, 0, 0))
+    d = ImageDraw.Draw(out)
+    mask = Image.new("L", (B, B), 0)
+    md = ImageDraw.Draw(mask)
+    if shape == "diamond":
+        c = B / 2
+        d.polygon([(c, 0), (B, c), (c, B), (0, c)], fill=(250, 250, 250, 255))
+        i = B * 0.07
+        md.polygon([(c, i), (B - i, c), (c, B - i), (i, c)], fill=255)
+        inner = int(B - 2 * i)
+        pic = src.resize((inner, inner), Image.LANCZOS)
+        out.paste(pic, (int(i), int(i)), mask.crop((int(i), int(i), int(i) + inner, int(i) + inner)))
+    else:
+        d.ellipse([0, 0, B - 1, B - 1], fill=(120, 100, 76, 255))                 # ince koyu dış kenar
+        r1 = B * 0.012
+        d.ellipse([r1, r1, B - r1, B - r1], fill=STYLE.get("medal_cream", (206, 190, 168)) + (255,))
+        i = B * 0.085
+        md.ellipse([i, i, B - i, B - i], fill=255)
+        inner = int(B - 2 * i)
+        pic = src.resize((inner, inner), Image.LANCZOS)
+        out.paste(pic, (int(i), int(i)), mask.crop((int(i), int(i), int(i) + inner, int(i) + inner)))
+        # iç kenarda hafif gölge (resim çerçevenin içine gömülü gibi)
+        ring = Image.new("RGBA", (B, B), (0, 0, 0, 0))
+        ImageDraw.Draw(ring).ellipse([i, i, B - i, B - i], outline=(60, 45, 30, 120), width=int(B * 0.012))
+        out.alpha_composite(ring.filter(ImageFilter.GaussianBlur(B * 0.006)))
+    return out.resize((S, S), Image.LANCZOS)
+
+
+
+# ---------------------------------------------------------------- altın stil: yazılar ve arayüz
+FONT_SERIF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "Cinzel-Variable.ttf")
+
+
+def serif(size, weight=800):
+    f = ImageFont.truetype(FONT_SERIF, max(1, int(size)))
+    f.set_variation_by_axes([weight])
+    return f
+
+
+def tr_upper(text):
+    return text.replace("i", "İ").replace("ı", "I").upper()
+
+
+def gold_text(text, size, weight=850, spacing=0.0, top=(250, 222, 140), bottom=(196, 146, 66), shadow=True):
+    """Altın gradyanlı serif yazı (Shorts'taki başlık gibi). Çok satır için '\n'."""
+    f = serif(size, weight)
+    lines = tr_upper(text).split("\n")
+    ws = [f.getlength(l) + spacing * size * (len(l) - 1) for l in lines]
+    lh = size * 1.08
+    W, H = int(max(ws) + size * 0.6), int(lh * len(lines) + size * 0.5)
+    mask = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(mask)
+    for k, (l, w) in enumerate(zip(lines, ws)):
+        x = (W - w) / 2
+        y = size * 0.2 + k * lh
+        for ch in l:
+            d.text((x, y), ch, font=f, fill=255)
+            x += f.getlength(ch) + spacing * size
+    grad = np.linspace(0, 1, H)[:, None, None]
+    col = (np.array(top) * (1 - grad) + np.array(bottom) * grad).astype(np.uint8)
+    img = Image.fromarray(np.repeat(col, W, axis=1), "RGB").convert("RGBA")
+    img.putalpha(mask)
+    if not shadow:
+        return img
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sh.putalpha(mask.filter(ImageFilter.GaussianBlur(size * 0.10)).point(lambda v: min(255, v * 2)))
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    out.alpha_composite(Image.composite(Image.new("RGBA", (W, H), (0, 0, 0, 200)), out, sh.getchannel("A")))
+    out.alpha_composite(img)
+    return out
+
+
+def caps_label(text, size, color=(205, 194, 168), spacing=0.12, weight="SemiBold", alpha=0.85):
+    """Komşu devletler için küçük, harf aralıklı büyük harf yazı."""
+    f = font(f"Inter-{weight}", size)
+    lines = tr_upper(text).split("\n")
+    ws = [sum(f.getlength(c) for c in l) + spacing * size * (len(l) - 1) for l in lines]
+    W, H = int(max(ws) + 8), int(size * 1.3 * len(lines) + 8)
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for k, (l, w) in enumerate(zip(lines, ws)):
+        x, y = (W - w) / 2, 4 + k * size * 1.3
+        for c in l:
+            d.text((x, y), c, font=f, fill=color + (int(255 * alpha),))
+            x += f.getlength(c) + spacing * size
+    return im
+
+
+def city_tile(text, size=26, star=False):
+    f = font("Inter-SemiBold", size)
+    l, t, r, b = f.getbbox(text)
+    dot = int(size * 0.42)
+    w = dot * 2 + 10 + (r - l) + 6
+    H = int(size * 1.6)
+    im = Image.new("RGBA", (2 * w, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cy = H / 2
+    if star:
+        d.polygon(_star(w, cy, dot * 1.25, inner=0.45), fill=(242, 196, 96, 255), outline=(60, 40, 10, 255))
+    else:
+        d.ellipse([w - dot / 2, cy - dot / 2, w + dot / 2, cy + dot / 2], fill=(245, 242, 235, 255),
+                  outline=(20, 20, 20, 255), width=2)
+    d.text((w + dot * 1.1 + 6, cy), text, font=f, fill=(245, 242, 235, 255), anchor="lm")
+    return im
+
+
+def header(year, ruler=None, kicker=None, align="left"):
+    """Sol üstte (yatay video): küçük başlık + altın çizgi + büyük altın yıl + hükümdar satırı."""
+    parts = []
+    if kicker:
+        k = caps_label(kicker, 22, color=(232, 200, 130), spacing=0.22, alpha=0.95)
+        line = Image.new("RGBA", (int(k.size[0] + 40), 16), (0, 0, 0, 0))
+        dl = ImageDraw.Draw(line)
+        dl.polygon(_star(8, 8, 7), fill=(236, 190, 96, 255))
+        dl.line([(22, 8), (line.size[0], 8)], fill=(214, 172, 92, 200), width=2)
+        parts += [k, line]
+    parts.append(gold_text(str(year), 96, weight=900))
+    if ruler:
+        parts.append(caps_label(ruler, 20, color=(215, 205, 182), spacing=0.06, weight="Medium", alpha=0.9))
+    W = max(p.size[0] for p in parts)
+    H = sum(p.size[1] for p in parts) + 4 * len(parts)
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    yy = 0
+    for k, p in enumerate(parts):
+        x = 0 if align == "left" else (W - p.size[0]) // 2
+        if align == "left" and p.size[1] > 60:   # yılın serif iç boşluğunu telafi et
+            x = -int(p.size[1] * 0.10)
+        out.alpha_composite(p, (max(0, x), yy))
+        yy += p.size[1] + 4
+    return out
+
+
+def caption(title, subtitle=None):
+    """Alt solda olay başlığı: kırmızı dikey çizgi + büyük harf başlık + alt satır."""
+    ft = font("Inter-ExtraBold", 40)
+    fs = font("Inter-Medium", 25)
+    title = tr_upper(title)
+    tw = ft.getlength(title) + 0.06 * 40 * len(title)
+    sw = fs.getlength(subtitle) if subtitle else 0
+    W, H = int(max(tw, sw) + 40), 110 if subtitle else 70
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 6, 6, H - 6], fill=(184, 33, 40, 255))
+    x = 24
+    for c in title:
+        d.text((x, 8), c, font=ft, fill=(248, 244, 236, 255))
+        x += ft.getlength(c) + 0.06 * 40
+    if subtitle:
+        d.text((24, 64), subtitle, font=fs, fill=(214, 204, 182, 235))
+    return im
+
+
+def timeline(year, start, end, marks, width=1500):
+    """Alt kısımda zaman çizelgesi: ince çizgi, olay noktaları, altın ilerleme ve tutamaç."""
+    H = 70
+    im = Image.new("RGBA", (width, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    x0, x1, y = 60, width - 60, 22
+
+    def X(v):
+        return x0 + (x1 - x0) * (min(max(v, start), end) - start) / (end - start)
+    d.line([(x0, y), (x1, y)], fill=(120, 116, 104, 200), width=3)
+    d.line([(x0, y), (X(year), y)], fill=(236, 190, 96, 255), width=5)
+    for m in marks:
+        xm = X(m)
+        c = (236, 190, 96, 255) if m <= year else (150, 146, 134, 220)
+        d.ellipse([xm - 4, y - 4, xm + 4, y + 4], fill=c)
+    xh = X(year)
+    d.ellipse([xh - 11, y - 11, xh + 11, y + 11], fill=(250, 236, 200, 255), outline=(236, 190, 96, 255), width=3)
+    f = font("Inter-Medium", 22)
+    d.text((x0, y + 18), str(start), font=f, fill=(200, 194, 180, 230))
+    d.text((x1, y + 18), str(end), font=f, fill=(200, 194, 180, 230), anchor="ra")
+    return im
+
+
+def legend(items):
+    """items: [(etiket, renk, taralı_mı)]"""
+    f = font("Inter-Medium", 24)
+    tiles = []
+    for text, col, hatched in items:
+        sw = Image.new("RGBA", (40, 26), (0, 0, 0, 0))
+        d = ImageDraw.Draw(sw)
+        if hatched:
+            d.rounded_rectangle([0, 0, 39, 25], radius=5, fill=(70, 26, 24, 255))
+            for k in range(-30, 60, 8):
+                d.line([(k, 26), (k + 26, 0)], fill=col + (255,), width=3)
+            m = Image.new("L", (40, 26), 0)
+            ImageDraw.Draw(m).rounded_rectangle([0, 0, 39, 25], radius=5, fill=255)
+            sw.putalpha(m)
+        else:
+            d.rounded_rectangle([0, 0, 39, 25], radius=5, fill=col + (255,))
+        d.rounded_rectangle([0, 0, 39, 25], radius=5, outline=(236, 190, 96, 220), width=2)
+        tw = f.getlength(text)
+        t = Image.new("RGBA", (int(40 + 14 + tw + 50), 30), (0, 0, 0, 0))
+        t.alpha_composite(sw, (0, 2))
+        ImageDraw.Draw(t).text((54, 15), text, font=f, fill=(235, 230, 220, 240), anchor="lm")
+        tiles.append(t)
+    W = sum(t.size[0] for t in tiles)
+    out = Image.new("RGBA", (W, 30), (0, 0, 0, 0))
+    x = 0
+    for t in tiles:
+        out.alpha_composite(t, (x, 0))
+        x += t.size[0]
+    return out
