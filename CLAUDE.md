@@ -9,6 +9,9 @@ Bu depo, Kingsmap tarzında haritalı tarih videoları üretmek içindir. Kullan
 - Her tarih ve sayı kaynağa dayanır; tartışmalı rakamlar aralık olarak verilir; rivayetler "rivayete göre" diye belirtilir. Uydurma bilgi yok.
 - Sınırlar Cliopatria'dan gelir ve yaklaşıktır; önemli anlar bir tarih atlasıyla kontrol edilir.
 
+## Halaskaran Shorts
+- Halaskaran kanalının Shorts videoları ve kapak fotoğrafları için ayarlar **halaskaran-shorts/STIL.md** dosyasındadır (Onoda stili video: ekranda yazı yok, altyazı altta, sağ üstte "Halaskaran" filigranı; kapak: eğik polaroid + beyaz/altın iki satır Montserrat ExtraBold başlık). Her Halaskaran Short'u ve kapağı bu dosyaya göre yapılır.
+
 ## Teknik düzen
 - Kurulum (her yeni oturumda bir kez): `pip install -r requirements.txt` ve `bash veri_indir.sh`. ffmpeg ve Inter yazı tipi gerekir.
 - `harita.py`: çizim motoru (projeksiyon, kabartma, katmanlar, bayrak/rozet/ok/yazı/yıl kapsülü). Stil değerleri `STYLE` ve `PALETTE` sözlüklerindedir; devlet renkleri her sahnede `COLORS` ile seçilir.
